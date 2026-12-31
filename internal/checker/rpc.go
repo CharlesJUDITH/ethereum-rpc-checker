@@ -28,10 +28,23 @@ type rpcResponse struct {
 	} `json:"error"`
 }
 
-// call sends a parameterless JSON-RPC request and returns its raw result.
+// transientError marks failures that may disappear when trying again.
+type transientError struct{ error }
+
+func (e transientError) Unwrap() error { return e.error }
+
+func isTransient(err error) bool {
+	_, ok := errors.AsType[transientError](err)
+	return ok
+}
+
+// call sends a JSON-RPC request and returns its raw result.
 // Errors never contain the endpoint URL, which may hold an API key.
-func call(ctx context.Context, client *http.Client, endpoint, method string) (json.RawMessage, error) {
-	body, err := json.Marshal(rpcRequest{Version: "2.0", ID: 1, Method: method, Params: []any{}})
+func call(ctx context.Context, client *http.Client, endpoint, method string, params ...any) (json.RawMessage, error) {
+	if params == nil {
+		params = []any{} // some servers reject null
+	}
+	body, err := json.Marshal(rpcRequest{Version: "2.0", ID: 1, Method: method, Params: params})
 	if err != nil {
 		return nil, fmt.Errorf("encoding request: %w", err)
 	}
@@ -44,16 +57,20 @@ func call(ctx context.Context, client *http.Client, endpoint, method string) (js
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, stripURL(err)
+		return nil, transientError{stripURL(err)}
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
+		return nil, transientError{fmt.Errorf("reading response: %w", err)}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+		err := fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+		if resp.StatusCode >= 500 {
+			return nil, transientError{err}
+		}
+		return nil, err // retrying a 429 would only add to the load
 	}
 	if len(data) > maxResponseBytes {
 		return nil, fmt.Errorf("response larger than %d bytes", maxResponseBytes)

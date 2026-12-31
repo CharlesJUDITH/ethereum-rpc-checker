@@ -3,3 +3,4 @@ endpoints:
     url: "https://ethereum-rpc.publicnode.com"
     chain_id: 1
 interval: 15s
+max_block_age: 2m

@@ -9,6 +9,7 @@ endpoints:
 interval: 5m # time between checks
 timeout: 30s # time allowed per check
 method: "eth_blockNumber"
+max_block_age: 2m # optional: fail the check if the latest block is older
 debug: false
 prometheus:
   address: ":8080"

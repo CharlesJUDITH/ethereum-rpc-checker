@@ -31,6 +31,8 @@ func TestParseErrors(t *testing.T) {
 		"zero timeout":   {ok + "timeout: 0", "timeout"},
 		"short interval": {ok + "interval: 100ms", "interval"},
 		"bad interval":   {ok + "interval: often", "not a duration"},
+		"negative age":   {ok + "max_block_age: -1m", "max_block_age"},
+		"age, no unit":   {ok + "max_block_age: 120", "120"},
 		"bad chain id":   {"endpoints: [{name: a, url: 'http://x', chain_id: mainnet}]", "mainnet"},
 		"bad variable":   {"endpoints: [{name: a, url: 'http://x/${A-B}'}]", "invalid variable"},
 		"empty method":   {ok + "method: ''", "method"},

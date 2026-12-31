@@ -18,12 +18,15 @@ import (
 
 // Config is the content of the configuration file.
 type Config struct {
-	Endpoints  []Endpoint `yaml:"endpoints"`
-	Interval   Interval   `yaml:"interval"`
-	Timeout    Timeout    `yaml:"timeout"`
-	Method     string     `yaml:"method"`
-	Debug      bool       `yaml:"debug"`
-	Prometheus Prometheus `yaml:"prometheus"`
+	Endpoints []Endpoint `yaml:"endpoints"`
+	Interval  Interval   `yaml:"interval"`
+	Timeout   Timeout    `yaml:"timeout"`
+	Method    string     `yaml:"method"`
+	// MaxBlockAge is the age from which the latest block means that the
+	// endpoint is stuck. 0 means that the age is not checked.
+	MaxBlockAge time.Duration `yaml:"max_block_age"`
+	Debug       bool          `yaml:"debug"`
+	Prometheus  Prometheus    `yaml:"prometheus"`
 }
 
 // Prometheus configures the metrics server.
@@ -148,6 +151,9 @@ func (c Config) validate() error {
 	if c.CheckTimeout() < time.Second {
 		errs = append(errs, errors.New("timeout must be at least 1 second"))
 	}
+	if c.MaxBlockAge < 0 {
+		errs = append(errs, errors.New("max_block_age cannot be negative"))
+	}
 	if c.Method == "" {
 		errs = append(errs, errors.New("method cannot be empty"))
 	}
@@ -210,6 +216,9 @@ func (c Config) String() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "  Interval: %s\n  Timeout: %s\n  Method: %s\n  Metrics address: %s\n  Endpoints: %d",
 		c.CheckInterval(), c.CheckTimeout(), c.Method, c.Prometheus.Address, len(c.Endpoints))
+	if c.MaxBlockAge > 0 {
+		fmt.Fprintf(&sb, "\n  Max block age: %s", c.MaxBlockAge)
+	}
 	if c.Debug {
 		for _, e := range c.Endpoints {
 			fmt.Fprintf(&sb, "\n    - %s: %s", e.Name, MaskURL(e.URL))

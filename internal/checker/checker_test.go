@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,7 +40,9 @@ func newChecker(method string, urls ...string) *Checker {
 	for i, u := range urls {
 		cfg.Endpoints = append(cfg.Endpoints, config.Endpoint{Name: string(rune('a' + i)), URL: u})
 	}
-	return New(cfg, prometheus.NewRegistry())
+	c := New(cfg, prometheus.NewRegistry())
+	c.retryDelay = time.Millisecond
+	return c
 }
 
 func TestCheck(t *testing.T) {
@@ -194,6 +198,84 @@ func TestChainID(t *testing.T) {
 			}
 			if got := testutil.ToFloat64(c.healthy.WithLabelValues("a", "1")); (got == 1) != tt.healthy {
 				t.Errorf("healthy = %v", got)
+			}
+		})
+	}
+}
+
+func TestMaxBlockAge(t *testing.T) {
+	block := func(age time.Duration) string {
+		return fmt.Sprintf(`{"result":{"timestamp":"0x%x"}}`, time.Now().Add(-age).Unix())
+	}
+	tests := map[string]struct {
+		response string
+		healthy  bool
+		hasAge   bool
+		err      string
+	}{
+		"fresh":         {block(10 * time.Second), true, true, ""},
+		"stuck":         {block(time.Hour), false, true, "latest block is 1h0m"},
+		"clock skew":    {block(-10 * time.Second), true, true, ""},
+		"no block":      {`{"result":null}`, false, false, "getting latest block"},
+		"no timestamp":  {`{"result":{}}`, false, false, "invalid block timestamp"},
+		"not an object": {`{"result":"0x1"}`, false, false, "invalid latest block"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(body), `"eth_getBlockByNumber","params":["latest",false]`) {
+					io.WriteString(w, tt.response)
+					return
+				}
+				io.WriteString(w, `{"result":"0x10"}`)
+			}))
+			defer srv.Close()
+			c := newChecker("eth_blockNumber", srv.URL)
+			c.cfg.MaxBlockAge = time.Minute
+
+			res := c.CheckAll(t.Context())[0]
+			if res.Healthy != tt.healthy || (res.BlockAge != nil) != tt.hasAge || !strings.Contains(res.Error, tt.err) {
+				t.Errorf("unexpected result: %+v", res)
+			}
+			// A stuck endpoint still reports which block it is stuck on.
+			if res.BlockNumber == nil || testutil.ToFloat64(c.blockNumber) != 16 {
+				t.Errorf("block number is missing: %+v", res)
+			}
+			if got := testutil.ToFloat64(c.healthy); (got == 1) != tt.healthy {
+				t.Errorf("healthy = %v", got)
+			}
+		})
+	}
+}
+
+func TestRetry(t *testing.T) {
+	tests := map[string]struct {
+		failures int // number of failed requests before a success
+		fail     func(w http.ResponseWriter)
+		requests int32
+		healthy  bool
+	}{
+		"one server error":  {1, func(w http.ResponseWriter) { w.WriteHeader(502) }, 2, true},
+		"one dropped conn":  {1, func(http.ResponseWriter) { panic(http.ErrAbortHandler) }, 2, true},
+		"two server errors": {2, func(w http.ResponseWriter) { w.WriteHeader(502) }, 2, false},
+		"rate limited":      {1, func(w http.ResponseWriter) { w.WriteHeader(429) }, 1, false},
+		"rpc error":         {1, func(w http.ResponseWriter) { io.WriteString(w, `{"error":{"code":1}}`) }, 1, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if int(requests.Add(1)) <= tt.failures {
+					tt.fail(w)
+					return
+				}
+				io.WriteString(w, `{"result":"0x10"}`)
+			}))
+			defer srv.Close()
+			res := newChecker("eth_blockNumber", srv.URL).CheckAll(t.Context())[0]
+			if res.Healthy != tt.healthy || requests.Load() != tt.requests {
+				t.Errorf("healthy = %v after %d requests, want %v after %d", res.Healthy, requests.Load(), tt.healthy, tt.requests)
 			}
 		})
 	}
