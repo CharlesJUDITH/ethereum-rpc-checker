@@ -69,10 +69,17 @@ Only `endpoints` is required. [config.example.yaml](config.example.yaml) shows e
 | `interval` | `5m` | Time between checks, at least `1s`. A plain number means minutes |
 | `timeout` | `30s`, or `interval` if shorter | Time allowed for each check. A plain number means seconds |
 | `method` | `eth_blockNumber` | RPC method to call, without parameters |
+| `max_block_age` | not checked | Oldest acceptable latest block, for example `2m`. The unit is required |
 | `debug` | `false` | Verbose logs, same as the `-debug` flag |
 | `prometheus.address` | `:8080` | Address of the metrics server |
 
-An endpoint is healthy when the call returns a result in time. Block numbers are only recorded for methods ending in `_blockNumber`.
+An endpoint is healthy when the call returns a result in time. After a network error or an HTTP 5xx status, the checker waits a second and tries once more, within the same `timeout`. Block numbers are only recorded for methods ending in `_blockNumber`.
+
+### Stuck nodes
+
+A node that stops syncing still answers, with an old block. Set `max_block_age` to mark it unhealthy. The check then also calls `eth_getBlockByNumber`, which adds a request per endpoint.
+
+Choose a value well above the block time of your slowest chain. `2m` suits Ethereum mainnet, which has a block about every 12 seconds. The clock of the machine running the checker must be accurate.
 
 ### Several chains
 
@@ -109,6 +116,7 @@ With Docker, pass the variable with `-e INFURA_KEY`. Logs only ever show the sch
 | `blockchain_block_number` | Last block number received |
 | `blockchain_rpc_check_duration_seconds` | Duration of the last check |
 | `blockchain_rpc_last_success_timestamp_seconds` | Unix time of the last successful check |
+| `blockchain_block_timestamp_seconds` | Unix time of the latest block, only with `max_block_age` |
 
 Each metric has an `endpoint` label, and a `chain_id` label that is empty unless the endpoint sets `chain_id`. `/healthz` tells whether the checker itself is running.
 
@@ -145,6 +153,8 @@ $ ethereum-rpc-checker -once 2>/dev/null
   ]
 }
 ```
+
+With `max_block_age`, each endpoint also has a `block_age_seconds`.
 
 | Exit code | Meaning |
 | --- | --- |

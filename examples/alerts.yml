@@ -14,6 +14,7 @@ groups:
           summary: "RPC endpoint {{ $labels.endpoint }} is failing its checks"
 
       # The endpoint answers, but its block number no longer moves.
+      # With max_block_age, RPCEndpointUnhealthy already reports this sooner.
       # Keep the range several times longer than the check interval.
       - alert: RPCEndpointStalled
         expr: changes(blockchain_block_number[30m]) == 0 and blockchain_rpc_healthy == 1
