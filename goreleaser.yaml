@@ -44,6 +44,7 @@ changelog:
       - Merge branch
 
 release:
+  prerelease: auto
   github:
     owner: charlesjudith
     name: ethereum-rpc-checker
