@@ -40,7 +40,13 @@ The container runs as UID 65532, which must be able to read `config.yaml`.
 ### Other ways to install
 
 - **Binary:** download one for Linux or macOS from the [releases page](https://github.com/CharlesJUDITH/ethereum-rpc-checker/releases/latest).
-- **From source**, with the Go version in [go.mod](go.mod) or later:
+- **With Go:**
+
+  ```sh
+  go install github.com/CharlesJUDITH/ethereum-rpc-checker/cmd/ethereum-rpc-checker@latest
+  ```
+
+- **From source:**
 
   ```sh
   git clone https://github.com/CharlesJUDITH/ethereum-rpc-checker.git
@@ -48,6 +54,8 @@ The container runs as UID 65532, which must be able to read `config.yaml`.
   go build ./cmd/ethereum-rpc-checker
   ./ethereum-rpc-checker -config config.example.yaml
   ```
+
+The last two need the Go version in [go.mod](go.mod) or later.
 
 ## Configuration
 
