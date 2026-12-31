@@ -120,13 +120,19 @@ With Docker, pass the variable with `-e INFURA_KEY`. Logs only ever show the sch
 
 Each metric has an `endpoint` label, and a `chain_id` label that is empty unless the endpoint sets `chain_id`. `/healthz` tells whether the checker itself is running.
 
-The [examples](examples) directory has a complete stack with Prometheus and [alert rules](examples/alerts.yml) for endpoints that are down, stalled or lagging behind the others:
+The [examples](examples) directory has a complete stack with Prometheus, a Grafana dashboard and [alert rules](examples/alerts.yml) for endpoints that are down, stalled or lagging behind the others:
 
 ```sh
 docker compose -f examples/compose.yaml up
 ```
 
-Prometheus is then available on http://localhost:9090.
+The dashboard is then on http://localhost:3000 and Prometheus on http://localhost:9090.
+
+![Grafana dashboard with endpoint status, block lag, block age and response time](docs/dashboard.png)
+
+*Some endpoints in this screenshot are simulated, to show what failures look like.*
+
+To use the dashboard in your own Grafana, import [examples/grafana/dashboard.json](examples/grafana/dashboard.json) and choose your Prometheus data source. Block lag compares endpoints of the same chain, so it needs at least two of them.
 
 ## Scripts and AI agents
 

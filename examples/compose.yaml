@@ -16,3 +16,17 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
     restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      # Read-only access without login. The port is only open to this machine.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/dashboard.json
+    volumes:
+      - ./grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - ./grafana/provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
+      - ./grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped

@@ -13,7 +13,7 @@ A small Go service that calls a JSON-RPC method on a list of blockchain endpoint
 | `internal/config` | YAML loading, defaults, validation, URL masking |
 | `internal/checker/checker.go` | Check loop, metrics, `Result` |
 | `internal/checker/rpc.go` | Minimal JSON-RPC client |
-| `examples` | Compose stack with Prometheus and alert rules |
+| `examples` | Compose stack with Prometheus, alert rules and a Grafana dashboard |
 
 ## Commands
 
@@ -44,7 +44,7 @@ CI runs all of these except the build, plus `govulncheck`. The Go version is set
 ## Common changes
 
 - **New setting:** add the field, default and validation in `internal/config/config.go`, then update `config.example.yaml`, the README table and the tests. Unknown keys are rejected, so documentation and code must match.
-- **New metric:** register it in `checker.New`, set it in `check`, then update the README table and the tests.
+- **New metric:** register it in `checker.New`, set it in `check`, then update the README table and the tests. Add it to the Grafana dashboard if it helps users.
 
 ## Releases
 

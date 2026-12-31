@@ -2,5 +2,11 @@ endpoints:
   - name: "publicnode"
     url: "https://ethereum-rpc.publicnode.com"
     chain_id: 1
+  - name: "drpc"
+    url: "https://eth.drpc.org"
+    chain_id: 1
+  - name: "optimism-publicnode"
+    url: "https://optimism-rpc.publicnode.com"
+    chain_id: 10
 interval: 15s
 max_block_age: 2m
