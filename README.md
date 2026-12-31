@@ -66,6 +66,7 @@ Only `endpoints` is required. [config.example.yaml](config.example.yaml) shows e
 | `endpoints[].name` | required | Unique name, used as the `endpoint` metric label |
 | `endpoints[].url` | required | `http://` or `https://` URL |
 | `endpoints[].chain_id` | not checked | Expected chain ID, for example `1` for Ethereum mainnet |
+| `endpoints[].max_block_age` | global `max_block_age` | Overrides the global limit for this endpoint. `0s` turns the check off |
 | `interval` | `5m` | Time between checks, at least `1s`. A plain number means minutes |
 | `timeout` | `30s`, or `interval` if shorter | Time allowed for each check. A plain number means seconds |
 | `method` | `eth_blockNumber` | RPC method to call, without parameters |
@@ -79,7 +80,19 @@ An endpoint is healthy when the call returns a result in time. After a network e
 
 A node that stops syncing still answers, with an old block. Set `max_block_age` to mark it unhealthy. The check then also calls `eth_getBlockByNumber`, which adds a request per endpoint.
 
-Choose a value well above the block time of your slowest chain. `2m` suits Ethereum mainnet, which has a block about every 12 seconds. The clock of the machine running the checker must be accurate.
+Choose a value well above the block time of the chain. `2m` suits Ethereum mainnet, which has a block about every 12 seconds. Endpoints on a slower or faster chain can set their own limit:
+
+```yaml
+max_block_age: 2m
+endpoints:
+  - name: mainnet
+    url: https://ethereum-rpc.publicnode.com
+  - name: optimism # a block every 2 seconds
+    url: https://optimism-rpc.publicnode.com
+    max_block_age: 30s
+```
+
+The clock of the machine running the checker must be accurate.
 
 ### Several chains
 

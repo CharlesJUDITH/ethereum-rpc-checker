@@ -249,6 +249,38 @@ func TestMaxBlockAge(t *testing.T) {
 	}
 }
 
+func TestMaxBlockAgePerEndpoint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "eth_getBlockByNumber") {
+			fmt.Fprintf(w, `{"result":{"timestamp":"0x%x"}}`, time.Now().Add(-5*time.Minute).Unix())
+			return
+		}
+		io.WriteString(w, `{"result":"0x10"}`)
+	}))
+	defer srv.Close()
+	limit := func(d time.Duration) *time.Duration { return &d }
+	tests := map[string]struct {
+		limit   *time.Duration
+		healthy bool
+		hasAge  bool
+	}{
+		"inherits": {nil, false, true},
+		"looser":   {limit(time.Hour), true, true},
+		"disabled": {limit(0), true, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := newChecker("eth_blockNumber", srv.URL)
+			c.cfg.MaxBlockAge = time.Minute
+			c.cfg.Endpoints[0].MaxBlockAge = tt.limit
+			if res := c.CheckAll(t.Context())[0]; res.Healthy != tt.healthy || (res.BlockAge != nil) != tt.hasAge {
+				t.Errorf("unexpected result: %+v", res)
+			}
+		})
+	}
+}
+
 func TestRetry(t *testing.T) {
 	tests := map[string]struct {
 		failures int // number of failed requests before a success

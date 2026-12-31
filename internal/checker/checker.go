@@ -142,7 +142,7 @@ func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) Result {
 		c.blockNumber.WithLabelValues(labels(endpoint)...).Set(float64(block))
 		res.BlockNumber = &block
 	}
-	if err == nil && c.cfg.MaxBlockAge > 0 {
+	if limit := c.cfg.BlockAgeLimit(endpoint); err == nil && limit > 0 {
 		var blockTime time.Time
 		blockTime, err = c.latestBlockTime(checkCtx, endpoint)
 		if ctx.Err() != nil {
@@ -154,8 +154,8 @@ func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) Result {
 			age := max(time.Since(blockTime), 0).Truncate(time.Second) // clocks may differ slightly
 			seconds := int64(age.Seconds())
 			res.BlockAge = &seconds
-			if age > c.cfg.MaxBlockAge {
-				err = fmt.Errorf("latest block is %s old, more than %s", age, c.cfg.MaxBlockAge)
+			if age > limit {
+				err = fmt.Errorf("latest block is %s old, more than %s", age, limit)
 			}
 		}
 	}

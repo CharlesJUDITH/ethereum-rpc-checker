@@ -6,6 +6,7 @@ endpoints:
     chain_id: 1 # optional: fail the check on any other chain
   - name: "another-host"
     url: "http://another-node:8545"
+    max_block_age: 30s # optional: overrides the global limit, 0s turns it off
 interval: 5m # time between checks
 timeout: 30s # time allowed per check
 method: "eth_blockNumber"
