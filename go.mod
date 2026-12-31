@@ -1,4 +1,4 @@
-module ethereum-rpc-checker
+module github.com/CharlesJUDITH/ethereum-rpc-checker
 
 go 1.27.5
 

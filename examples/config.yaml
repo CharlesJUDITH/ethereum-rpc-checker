@@ -1,0 +1,4 @@
+endpoints:
+  - name: "publicnode"
+    url: "https://ethereum-rpc.publicnode.com"
+interval: 1
