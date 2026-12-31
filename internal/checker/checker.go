@@ -38,10 +38,19 @@ type Checker struct {
 	lastSuccess *prometheus.GaugeVec
 }
 
+// labels identifies an endpoint in the metrics. Prometheus treats an empty
+// label as absent, so chain_id only shows for endpoints that configure it.
+func labels(e config.Endpoint) []string {
+	if e.ChainID == 0 {
+		return []string{e.Name, ""}
+	}
+	return []string{e.Name, strconv.FormatUint(e.ChainID, 10)}
+}
+
 // New creates a Checker and registers its metrics with reg.
 func New(cfg config.Config, reg prometheus.Registerer) *Checker {
 	gauge := func(name, help string) *prometheus.GaugeVec {
-		g := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: name, Help: help}, []string{"endpoint"})
+		g := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: name, Help: help}, []string{"endpoint", "chain_id"})
 		reg.MustRegister(g)
 		return g
 	}
@@ -98,37 +107,43 @@ func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) Result {
 	start := time.Now()
 	result, err := call(checkCtx, c.client, endpoint.URL, c.cfg.Method)
 	elapsed := time.Since(start)
+	if err == nil && c.cfg.Debug {
+		log.Printf("📡 Raw result from %s: %s", name, result)
+	}
+	// Verified after the timed call, so that the duration only covers the method.
+	if err == nil && endpoint.ChainID != 0 {
+		err = c.verifyChain(checkCtx, endpoint)
+	}
 	res := Result{Endpoint: endpoint.Name, DurationMS: elapsed.Milliseconds()}
 	if ctx.Err() != nil {
 		// Shutting down: this says nothing about the endpoint, so leave its metrics alone.
 		res.Error = "check interrupted"
 		return res
 	}
-	c.duration.WithLabelValues(endpoint.Name).Set(elapsed.Seconds())
-
-	if err == nil && c.cfg.Debug {
-		log.Printf("📡 Raw result from %s: %s", name, result)
-	}
+	c.duration.WithLabelValues(labels(endpoint)...).Set(elapsed.Seconds())
 
 	// Only a block number method returns a height. Any result of another
 	// method (eth_syncing, eth_chainId, ...) just means that the call worked.
 	isBlock := strings.HasSuffix(c.cfg.Method, "_blockNumber")
 	var block uint64
 	if err == nil && isBlock {
-		block, err = parseBlockNumber(result)
+		block, err = parseQuantity(result)
+		if err != nil {
+			err = fmt.Errorf("invalid block number: %w", err)
+		}
 	}
 	if err != nil {
-		c.healthy.WithLabelValues(endpoint.Name).Set(0)
-		log.Printf("❌ %s: %s failed: %v", name, c.cfg.Method, err)
+		c.healthy.WithLabelValues(labels(endpoint)...).Set(0)
+		log.Printf("❌ %s: %s check failed: %v", name, c.cfg.Method, err)
 		res.Error = err.Error()
 		return res
 	}
 
 	res.Healthy = true
-	c.healthy.WithLabelValues(endpoint.Name).Set(1)
-	c.lastSuccess.WithLabelValues(endpoint.Name).SetToCurrentTime()
+	c.healthy.WithLabelValues(labels(endpoint)...).Set(1)
+	c.lastSuccess.WithLabelValues(labels(endpoint)...).SetToCurrentTime()
 	if isBlock {
-		c.blockNumber.WithLabelValues(endpoint.Name).Set(float64(block))
+		c.blockNumber.WithLabelValues(labels(endpoint)...).Set(float64(block))
 		log.Printf("✅ %s: block %d (%s)", name, block, elapsed.Round(time.Millisecond))
 		res.BlockNumber = &block
 		return res
@@ -137,18 +152,35 @@ func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) Result {
 	return res
 }
 
-func parseBlockNumber(raw json.RawMessage) (uint64, error) {
+// verifyChain fails when the endpoint does not serve its configured chain.
+func (c *Checker) verifyChain(ctx context.Context, endpoint config.Endpoint) error {
+	result, err := call(ctx, c.client, endpoint.URL, "eth_chainId")
+	if err != nil {
+		return fmt.Errorf("getting chain ID: %w", err)
+	}
+	id, err := parseQuantity(result)
+	if err != nil {
+		return fmt.Errorf("invalid chain ID: %w", err)
+	}
+	if id != endpoint.ChainID {
+		return fmt.Errorf("wrong chain: chain ID is %d, expected %d", id, endpoint.ChainID)
+	}
+	return nil
+}
+
+// parseQuantity decodes a JSON-RPC quantity such as "0x10".
+func parseQuantity(raw json.RawMessage) (uint64, error) {
 	var s string
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return 0, fmt.Errorf("block number is not a string: %w", err)
+		return 0, fmt.Errorf("not a string: %w", err)
 	}
 	digits, ok := strings.CutPrefix(s, "0x")
 	if !ok {
-		return 0, fmt.Errorf("block number %q has no 0x prefix", s)
+		return 0, fmt.Errorf("%q has no 0x prefix", s)
 	}
 	n, err := strconv.ParseUint(digits, 16, 64)
 	if err != nil {
-		return 0, fmt.Errorf("invalid block number: %w", err)
+		return 0, err
 	}
 	return n, nil
 }

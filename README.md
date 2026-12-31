@@ -29,10 +29,10 @@ Read the metrics:
 
 ```console
 $ curl -s localhost:8080/metrics | grep ^blockchain
-blockchain_block_number{endpoint="publicnode"} 2.6747343e+07
-blockchain_rpc_check_duration_seconds{endpoint="publicnode"} 0.16983875
-blockchain_rpc_healthy{endpoint="publicnode"} 1
-blockchain_rpc_last_success_timestamp_seconds{endpoint="publicnode"} 1.7986848051305249e+09
+blockchain_block_number{chain_id="",endpoint="publicnode"} 2.6747343e+07
+blockchain_rpc_check_duration_seconds{chain_id="",endpoint="publicnode"} 0.16983875
+blockchain_rpc_healthy{chain_id="",endpoint="publicnode"} 1
+blockchain_rpc_last_success_timestamp_seconds{chain_id="",endpoint="publicnode"} 1.7986848051305249e+09
 ```
 
 The container runs as UID 65532, which must be able to read `config.yaml`.
@@ -65,15 +65,41 @@ Only `endpoints` is required. [config.example.yaml](config.example.yaml) shows e
 | --- | --- | --- |
 | `endpoints[].name` | required | Unique name, used as the `endpoint` metric label |
 | `endpoints[].url` | required | `http://` or `https://` URL |
-| `interval` | `5` | Minutes between checks |
-| `timeout` | `30` | Seconds allowed for each check |
+| `endpoints[].chain_id` | not checked | Expected chain ID, for example `1` for Ethereum mainnet |
+| `interval` | `5m` | Time between checks, at least `1s`. A plain number means minutes |
+| `timeout` | `30s`, or `interval` if shorter | Time allowed for each check. A plain number means seconds |
 | `method` | `eth_blockNumber` | RPC method to call, without parameters |
 | `debug` | `false` | Verbose logs, same as the `-debug` flag |
 | `prometheus.address` | `:8080` | Address of the metrics server |
 
 An endpoint is healthy when the call returns a result in time. Block numbers are only recorded for methods ending in `_blockNumber`.
 
-URLs often contain API keys, so logs only ever show their scheme and host.
+### Several chains
+
+Set `chain_id` to catch endpoints that point at the wrong network. The check then also calls `eth_chainId`, and fails if the chain is different. This doubles the number of requests to that endpoint.
+
+```yaml
+endpoints:
+  - name: mainnet
+    url: https://ethereum-rpc.publicnode.com
+    chain_id: 1
+  - name: optimism
+    url: https://optimism-rpc.publicnode.com
+    chain_id: 10
+interval: 15s
+```
+
+### API keys
+
+Keep keys out of the file with environment variables. `${NAME}` works in endpoint URLs, and the checker refuses to start if the variable is missing or empty.
+
+```yaml
+endpoints:
+  - name: infura
+    url: https://mainnet.infura.io/v3/${INFURA_KEY}
+```
+
+With Docker, pass the variable with `-e INFURA_KEY`. Logs only ever show the scheme and host of a URL.
 
 ## Monitoring
 
@@ -84,7 +110,7 @@ URLs often contain API keys, so logs only ever show their scheme and host.
 | `blockchain_rpc_check_duration_seconds` | Duration of the last check |
 | `blockchain_rpc_last_success_timestamp_seconds` | Unix time of the last successful check |
 
-Each metric has an `endpoint` label. `/healthz` tells whether the checker itself is running.
+Each metric has an `endpoint` label, and a `chain_id` label that is empty unless the endpoint sets `chain_id`. `/healthz` tells whether the checker itself is running.
 
 The [examples](examples) directory has a complete stack with Prometheus and [alert rules](examples/alerts.yml) for endpoints that are down, stalled or lagging behind the others:
 

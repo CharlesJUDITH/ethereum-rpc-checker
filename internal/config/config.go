@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,8 +19,8 @@ import (
 // Config is the content of the configuration file.
 type Config struct {
 	Endpoints  []Endpoint `yaml:"endpoints"`
-	Interval   int        `yaml:"interval"` // minutes between checks
-	Timeout    int        `yaml:"timeout"`  // seconds allowed per check
+	Interval   Interval   `yaml:"interval"`
+	Timeout    Timeout    `yaml:"timeout"`
 	Method     string     `yaml:"method"`
 	Debug      bool       `yaml:"debug"`
 	Prometheus Prometheus `yaml:"prometheus"`
@@ -31,15 +33,52 @@ type Prometheus struct {
 
 // Endpoint is one RPC endpoint to monitor.
 type Endpoint struct {
-	Name string `yaml:"name"`
-	URL  string `yaml:"url"`
+	Name    string `yaml:"name"`
+	URL     string `yaml:"url"`
+	ChainID uint64 `yaml:"chain_id"` // 0 means that the chain is not verified
 }
 
+// Interval is a duration written as "15s", or as a plain number of minutes.
+type Interval time.Duration
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (i *Interval) UnmarshalYAML(node *yaml.Node) error {
+	d, err := parseDuration(node, time.Minute)
+	*i = Interval(d)
+	return err
+}
+
+// Timeout is a duration written as "10s", or as a plain number of seconds.
+type Timeout time.Duration
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (t *Timeout) UnmarshalYAML(node *yaml.Node) error {
+	d, err := parseDuration(node, time.Second)
+	*t = Timeout(d)
+	return err
+}
+
+func parseDuration(node *yaml.Node, unit time.Duration) (time.Duration, error) {
+	if n, err := strconv.ParseInt(node.Value, 10, 32); err == nil {
+		return time.Duration(n) * unit, nil
+	}
+	d, err := time.ParseDuration(node.Value)
+	if err != nil {
+		return 0, fmt.Errorf("line %d: %q is not a duration such as 15s or 5m", node.Line, node.Value)
+	}
+	return d, nil
+}
+
+const (
+	defaultTimeout = 30 * time.Second
+	timeoutNotSet  = Timeout(-1)
+)
+
 // CheckInterval is the delay between two rounds of checks.
-func (c Config) CheckInterval() time.Duration { return time.Duration(c.Interval) * time.Minute }
+func (c Config) CheckInterval() time.Duration { return time.Duration(c.Interval) }
 
 // CheckTimeout is the time allowed for one endpoint check.
-func (c Config) CheckTimeout() time.Duration { return time.Duration(c.Timeout) * time.Second }
+func (c Config) CheckTimeout() time.Duration { return time.Duration(c.Timeout) }
 
 // Load reads and validates the configuration file at path.
 func Load(path string) (Config, error) {
@@ -54,8 +93,8 @@ func Load(path string) (Config, error) {
 // omitted settings. Unknown fields are rejected.
 func Parse(data []byte) (Config, error) {
 	cfg := Config{
-		Interval:   5,
-		Timeout:    30,
+		Interval:   Interval(5 * time.Minute),
+		Timeout:    timeoutNotSet,
 		Method:     "eth_blockNumber",
 		Prometheus: Prometheus{Address: ":8080"},
 	}
@@ -64,18 +103,49 @@ func Parse(data []byte) (Config, error) {
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return Config{}, fmt.Errorf("parsing config file: %w", err)
 	}
+	if cfg.Timeout == timeoutNotSet {
+		// A slow endpoint must not delay the next round of checks by default.
+		cfg.Timeout = Timeout(min(defaultTimeout, max(cfg.CheckInterval(), time.Second)))
+	}
+	if err := cfg.expandEnv(); err != nil {
+		return Config{}, fmt.Errorf("invalid config: %w", err)
+	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
 	return cfg, nil
 }
 
+var envVar = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// expandEnv replaces ${NAME} in endpoint URLs with environment variables. It
+// runs after YAML parsing, so values cannot change the structure of the file.
+func (c Config) expandEnv() error {
+	var errs []error
+	for i := range c.Endpoints {
+		e := &c.Endpoints[i]
+		if strings.Contains(envVar.ReplaceAllString(e.URL, ""), "${") {
+			errs = append(errs, fmt.Errorf("endpoint #%d: url has an invalid variable, use ${NAME}", i+1))
+			continue
+		}
+		e.URL = envVar.ReplaceAllStringFunc(e.URL, func(match string) string {
+			name := envVar.FindStringSubmatch(match)[1]
+			value := os.Getenv(name)
+			if value == "" {
+				errs = append(errs, fmt.Errorf("endpoint #%d: environment variable %s is not set", i+1, name))
+			}
+			return value
+		})
+	}
+	return errors.Join(errs...)
+}
+
 func (c Config) validate() error {
 	var errs []error
-	if c.Interval <= 0 {
-		errs = append(errs, errors.New("interval must be at least 1 minute"))
+	if c.CheckInterval() < time.Second {
+		errs = append(errs, errors.New("interval must be at least 1 second"))
 	}
-	if c.Timeout <= 0 {
+	if c.CheckTimeout() < time.Second {
 		errs = append(errs, errors.New("timeout must be at least 1 second"))
 	}
 	if c.Method == "" {

@@ -1,10 +1,13 @@
+# ${NAME} in a url is replaced with an environment variable, for example
+# url: "https://mainnet.infura.io/v3/${INFURA_KEY}"
 endpoints:
   - name: "localhost"
     url: "http://localhost:8545"
+    chain_id: 1 # optional: fail the check on any other chain
   - name: "another-host"
     url: "http://another-node:8545"
-interval: 5 # minutes between checks
-timeout: 30 # seconds allowed per check
+interval: 5m # time between checks
+timeout: 30s # time allowed per check
 method: "eth_blockNumber"
 debug: false
 prometheus:
