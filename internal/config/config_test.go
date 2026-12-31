@@ -33,6 +33,7 @@ func TestParseErrors(t *testing.T) {
 		"bad interval":   {ok + "interval: often", "not a duration"},
 		"negative age":   {ok + "max_block_age: -1m", "max_block_age"},
 		"age, no unit":   {ok + "max_block_age: 120", "120"},
+		"endpoint age":   {"endpoints: [{name: a, url: 'http://x', max_block_age: -1m}]", "endpoint #1: max_block_age"},
 		"bad chain id":   {"endpoints: [{name: a, url: 'http://x', chain_id: mainnet}]", "mainnet"},
 		"bad variable":   {"endpoints: [{name: a, url: 'http://x/${A-B}'}]", "invalid variable"},
 		"empty method":   {ok + "method: ''", "method"},
@@ -48,6 +49,34 @@ func TestParseErrors(t *testing.T) {
 			_, err := Parse([]byte(tt.yaml))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got error %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestBlockAgeLimit(t *testing.T) {
+	const endpoints = `endpoints:
+  - {name: inherits, url: 'http://x'}
+  - {name: overrides, url: 'http://x', max_block_age: 30s}
+  - {name: disabled, url: 'http://x', max_block_age: 0s}
+`
+	tests := map[string]struct {
+		yaml string
+		want [3]time.Duration
+	}{
+		"with global limit":    {endpoints + "max_block_age: 2m", [3]time.Duration{2 * time.Minute, 30 * time.Second, 0}},
+		"without global limit": {endpoints, [3]time.Duration{0, 30 * time.Second, 0}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Parse([]byte(tt.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, e := range cfg.Endpoints {
+				if got := cfg.BlockAgeLimit(e); got != tt.want[i] {
+					t.Errorf("%s: got %s, want %s", e.Name, got, tt.want[i])
+				}
 			}
 		})
 	}

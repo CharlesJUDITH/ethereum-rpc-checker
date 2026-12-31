@@ -23,7 +23,8 @@ type Config struct {
 	Timeout   Timeout    `yaml:"timeout"`
 	Method    string     `yaml:"method"`
 	// MaxBlockAge is the age from which the latest block means that the
-	// endpoint is stuck. 0 means that the age is not checked.
+	// endpoint is stuck. 0 means that the age is not checked. Endpoints can
+	// override it, so read it with BlockAgeLimit.
 	MaxBlockAge time.Duration `yaml:"max_block_age"`
 	Debug       bool          `yaml:"debug"`
 	Prometheus  Prometheus    `yaml:"prometheus"`
@@ -39,6 +40,9 @@ type Endpoint struct {
 	Name    string `yaml:"name"`
 	URL     string `yaml:"url"`
 	ChainID uint64 `yaml:"chain_id"` // 0 means that the chain is not verified
+	// MaxBlockAge overrides Config.MaxBlockAge. It is a pointer because 0 turns
+	// the check off for this endpoint, while nil inherits the global setting.
+	MaxBlockAge *time.Duration `yaml:"max_block_age"`
 }
 
 // Interval is a duration written as "15s", or as a plain number of minutes.
@@ -82,6 +86,14 @@ func (c Config) CheckInterval() time.Duration { return time.Duration(c.Interval)
 
 // CheckTimeout is the time allowed for one endpoint check.
 func (c Config) CheckTimeout() time.Duration { return time.Duration(c.Timeout) }
+
+// BlockAgeLimit is the maximum block age of e, or 0 if its age is not checked.
+func (c Config) BlockAgeLimit(e Endpoint) time.Duration {
+	if e.MaxBlockAge != nil {
+		return *e.MaxBlockAge
+	}
+	return c.MaxBlockAge
+}
 
 // Load reads and validates the configuration file at path.
 func Load(path string) (Config, error) {
@@ -172,6 +184,9 @@ func (c Config) validate() error {
 			errs = append(errs, fmt.Errorf("endpoint #%d: duplicate name %q", i+1, e.Name))
 		}
 		seen[e.Name] = true
+		if e.MaxBlockAge != nil && *e.MaxBlockAge < 0 {
+			errs = append(errs, fmt.Errorf("endpoint #%d: max_block_age cannot be negative", i+1))
+		}
 		if err := validateURL(e.URL); err != nil {
 			errs = append(errs, fmt.Errorf("endpoint #%d: %w", i+1, err))
 		}
@@ -222,6 +237,9 @@ func (c Config) String() string {
 	if c.Debug {
 		for _, e := range c.Endpoints {
 			fmt.Fprintf(&sb, "\n    - %s: %s", e.Name, MaskURL(e.URL))
+			if e.MaxBlockAge != nil {
+				fmt.Fprintf(&sb, " (max block age: %s)", *e.MaxBlockAge)
+			}
 		}
 	}
 	return sb.String()

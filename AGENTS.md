@@ -34,6 +34,7 @@ CI runs all of these except the build, plus `govulncheck`. The Go version is set
 - **These are public interfaces; do not rename or remove them casually:** metric names and labels, configuration keys, flags, exit codes, and the JSON fields of `-once`.
 - **Existing configuration files must keep working.** A plain number means minutes for `interval` and seconds for `timeout`. New durations require a unit.
 - **`chain_id` stays an empty label when it is not configured.** Prometheus treats that as absent, which keeps existing series unchanged.
+- **Read the block age limit with `Config.BlockAgeLimit`,** never from the fields. An endpoint that omits `max_block_age` inherits the global limit, and `0s` turns the check off.
 - **Never record the block number of the wrong chain.** Verify `chain_id` before setting block metrics.
 - **Environment variables are expanded only in endpoint URLs, after YAML parsing.** Errors may name the variable, never its value.
 - **Retry only transient failures** (network errors and HTTP 5xx), once, within the check timeout. Mark them with `transientError`.
