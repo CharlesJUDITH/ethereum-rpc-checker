@@ -1,0 +1,18 @@
+# Run with: docker compose -f examples/compose.yaml up
+services:
+  ethereum-rpc-checker:
+    image: ghcr.io/charlesjudith/ethereum-rpc-checker:latest
+    volumes:
+      - ./config.yaml:/config.yaml:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped

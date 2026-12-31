@@ -1,101 +1,73 @@
 # ethereum-rpc-checker
-![GitHub release (latest by date)](https://img.shields.io/github/v/release/charlesjudith/ethereum-rpc-checker)
+
 [![CI](https://github.com/CharlesJUDITH/ethereum-rpc-checker/actions/workflows/ci.yaml/badge.svg)](https://github.com/CharlesJUDITH/ethereum-rpc-checker/actions/workflows/ci.yaml)
+[![Release](https://img.shields.io/github/v/release/CharlesJUDITH/ethereum-rpc-checker)](https://github.com/CharlesJUDITH/ethereum-rpc-checker/releases/latest)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--v3-blue)](LICENSE)
 
-## Table of Contents
+Know when an Ethereum RPC endpoint is down, slow or stuck on an old block.
 
-- [Introduction](#introduction)
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Configuration](#configuration)
-- [Metrics](#metrics)
-- [Development](#development)
+`ethereum-rpc-checker` calls your endpoints at a regular interval and exports their health, block number and response time to Prometheus. It can also check them once and print JSON, for scripts, CI jobs and AI agents. It works with any EVM chain that speaks JSON-RPC over HTTP.
 
-## Introduction
+## Quick start
 
-`ethereum-rpc-checker` is a Go application designed to check ETH RPC endpoints and the latest block on an RPC endpoint. It supports deployment in Docker containers and integrates with Prometheus for metrics collection.
+Create a `config.yaml`:
 
-## Features
+```yaml
+endpoints:
+  - name: publicnode
+    url: https://ethereum-rpc.publicnode.com
+```
 
-- **Dockerized**: Easily deployable using Docker.
-- **Prometheus Integration**: Health, block number and latency metrics for each endpoint.
-- **Configurable**: Flexible configuration via `config.yaml`.
-
-## Installation
-
-### Prerequisites
-
-- Go 1.27.5 or later, or Docker
-
-### Clone the repository
+Start the checker:
 
 ```sh
-git clone https://github.com/charlesjudith/ethereum-rpc-checker.git
-cd ethereum-rpc-checker
-```
-### Build the application
-
-```sh
-go build -o ethereum-rpc-checker ./cmd/ethereum-rpc-checker
+docker run --rm -p 8080:8080 -v "$PWD/config.yaml:/config.yaml:ro" \
+  ghcr.io/charlesjudith/ethereum-rpc-checker:latest
 ```
 
-### Run the application
+Read the metrics:
 
-```sh
-cp config.example.yaml config.yaml # then edit it
-./ethereum-rpc-checker
+```console
+$ curl -s localhost:8080/metrics | grep ^blockchain
+blockchain_block_number{endpoint="publicnode"} 2.6747343e+07
+blockchain_rpc_check_duration_seconds{endpoint="publicnode"} 0.16983875
+blockchain_rpc_healthy{endpoint="publicnode"} 1
+blockchain_rpc_last_success_timestamp_seconds{endpoint="publicnode"} 1.7986848051305249e+09
 ```
 
-## Using Docker
+The container runs as UID 65532, which must be able to read `config.yaml`.
 
-### Build Docker image
+### Other ways to install
 
-```sh
-docker build -t ghcr.io/charlesjudith/ethereum-rpc-checker:latest .
-```
+- **Binary:** download one for Linux or macOS from the [releases page](https://github.com/CharlesJUDITH/ethereum-rpc-checker/releases/latest).
+- **From source**, with the Go version in [go.mod](go.mod) or later:
 
-### Run Docker container
-
-```sh
-docker run -d -p 8080:8080 -v "$PWD/config.yaml:/config.yaml:ro" ghcr.io/charlesjudith/ethereum-rpc-checker:latest
-```
-
-The container runs as a non-root user (UID 65532), which must be able to read the mounted `config.yaml`.
-
-## Usage
-
-```
-ethereum-rpc-checker [options]
-
-  -config string   Path to configuration file (default "config.yaml")
-  -debug           Enable verbose output
-  -version         Print the version and exit
-  -help            Display the help message
-```
-
-Endpoints are checked at startup, then at every interval. API keys in endpoint URLs are never logged.
+  ```sh
+  git clone https://github.com/CharlesJUDITH/ethereum-rpc-checker.git
+  cd ethereum-rpc-checker
+  go build ./cmd/ethereum-rpc-checker
+  ./ethereum-rpc-checker -config config.example.yaml
+  ```
 
 ## Configuration
 
-See [config.example.yaml](config.example.yaml) for a complete example.
+Only `endpoints` is required. [config.example.yaml](config.example.yaml) shows every setting.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `endpoints` | required | List of RPC endpoints to monitor |
 | `endpoints[].name` | required | Unique name, used as the `endpoint` metric label |
 | `endpoints[].url` | required | `http://` or `https://` URL |
 | `interval` | `5` | Minutes between checks |
 | `timeout` | `30` | Seconds allowed for each check |
 | `method` | `eth_blockNumber` | RPC method to call, without parameters |
-| `debug` | `false` | Verbose output |
+| `debug` | `false` | Verbose logs, same as the `-debug` flag |
 | `prometheus.address` | `:8080` | Address of the metrics server |
 
-An endpoint is healthy when the call returns a result. The block number is only recorded for methods ending in `_blockNumber`.
+An endpoint is healthy when the call returns a result in time. Block numbers are only recorded for methods ending in `_blockNumber`.
 
-## Metrics
+URLs often contain API keys, so logs only ever show their scheme and host.
 
-Metrics are served on `/metrics`, for example http://localhost:8080/metrics. `/healthz` tells whether the checker itself is running.
+## Monitoring
 
 | Metric | Description |
 | --- | --- |
@@ -104,9 +76,52 @@ Metrics are served on `/metrics`, for example http://localhost:8080/metrics. `/h
 | `blockchain_rpc_check_duration_seconds` | Duration of the last check |
 | `blockchain_rpc_last_success_timestamp_seconds` | Unix time of the last successful check |
 
-## Development
+Each metric has an `endpoint` label. `/healthz` tells whether the checker itself is running.
+
+The [examples](examples) directory has a complete stack with Prometheus and [alert rules](examples/alerts.yml) for endpoints that are down, stalled or lagging behind the others:
 
 ```sh
-go vet ./...
-go test -race ./...
+docker compose -f examples/compose.yaml up
 ```
+
+Prometheus is then available on http://localhost:9090.
+
+## Scripts and AI agents
+
+`-once` checks every endpoint, prints JSON to stdout and exits. Logs go to stderr.
+
+```console
+$ ethereum-rpc-checker -once 2>/dev/null
+{
+  "healthy": false,
+  "method": "eth_blockNumber",
+  "endpoints": [
+    {
+      "endpoint": "publicnode",
+      "healthy": true,
+      "block_number": 26747343,
+      "duration_ms": 169
+    },
+    {
+      "endpoint": "my-node",
+      "healthy": false,
+      "duration_ms": 1,
+      "error": "dial tcp 127.0.0.1:8545: connect: connection refused"
+    }
+  ]
+}
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Every endpoint is healthy |
+| `1` | At least one endpoint is unhealthy |
+| `2` | The check could not run, for example because of an invalid configuration |
+
+## Contributing
+
+Run `go vet ./...` and `go test ./...` before opening a pull request. [AGENTS.md](AGENTS.md) describes the code layout and project rules, for both people and AI coding agents.
+
+## License
+
+[GNU AGPL v3](LICENSE)

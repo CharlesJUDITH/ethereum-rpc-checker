@@ -16,7 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"ethereum-rpc-checker/internal/config"
+	"github.com/CharlesJUDITH/ethereum-rpc-checker/internal/config"
 )
 
 func newServer(t *testing.T, status int, body string) *httptest.Server {

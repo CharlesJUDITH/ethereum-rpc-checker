@@ -14,8 +14,18 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"ethereum-rpc-checker/internal/config"
+	"github.com/CharlesJUDITH/ethereum-rpc-checker/internal/config"
 )
+
+// Result is the outcome of one endpoint check. It is part of the JSON output
+// of the -once flag, so renaming its fields breaks users.
+type Result struct {
+	Endpoint    string  `json:"endpoint"`
+	Healthy     bool    `json:"healthy"`
+	BlockNumber *uint64 `json:"block_number,omitempty"` // only for block number methods
+	DurationMS  int64   `json:"duration_ms"`
+	Error       string  `json:"error,omitempty"`
+}
 
 // Checker checks the configured endpoints and exports the results as metrics.
 type Checker struct {
@@ -63,16 +73,19 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 }
 
-// CheckAll checks every endpoint concurrently and waits for all of them.
-func (c *Checker) CheckAll(ctx context.Context) {
+// CheckAll checks every endpoint concurrently, waits for all of them and
+// returns their results in configuration order.
+func (c *Checker) CheckAll(ctx context.Context) []Result {
+	results := make([]Result, len(c.cfg.Endpoints))
 	var wg sync.WaitGroup
-	for _, endpoint := range c.cfg.Endpoints {
-		wg.Go(func() { c.check(ctx, endpoint) })
+	for i, endpoint := range c.cfg.Endpoints {
+		wg.Go(func() { results[i] = c.check(ctx, endpoint) })
 	}
 	wg.Wait()
+	return results
 }
 
-func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) {
+func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) Result {
 	name := endpoint.Name
 	if c.cfg.Debug {
 		name = fmt.Sprintf("%s (%s)", endpoint.Name, config.MaskURL(endpoint.URL))
@@ -85,8 +98,11 @@ func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) {
 	start := time.Now()
 	result, err := call(checkCtx, c.client, endpoint.URL, c.cfg.Method)
 	elapsed := time.Since(start)
+	res := Result{Endpoint: endpoint.Name, DurationMS: elapsed.Milliseconds()}
 	if ctx.Err() != nil {
-		return // shutting down: this says nothing about the endpoint
+		// Shutting down: this says nothing about the endpoint, so leave its metrics alone.
+		res.Error = "check interrupted"
+		return res
 	}
 	c.duration.WithLabelValues(endpoint.Name).Set(elapsed.Seconds())
 
@@ -104,17 +120,21 @@ func (c *Checker) check(ctx context.Context, endpoint config.Endpoint) {
 	if err != nil {
 		c.healthy.WithLabelValues(endpoint.Name).Set(0)
 		log.Printf("❌ %s: %s failed: %v", name, c.cfg.Method, err)
-		return
+		res.Error = err.Error()
+		return res
 	}
 
+	res.Healthy = true
 	c.healthy.WithLabelValues(endpoint.Name).Set(1)
 	c.lastSuccess.WithLabelValues(endpoint.Name).SetToCurrentTime()
 	if isBlock {
 		c.blockNumber.WithLabelValues(endpoint.Name).Set(float64(block))
 		log.Printf("✅ %s: block %d (%s)", name, block, elapsed.Round(time.Millisecond))
-		return
+		res.BlockNumber = &block
+		return res
 	}
 	log.Printf("✅ %s: %s succeeded (%s)", name, c.cfg.Method, elapsed.Round(time.Millisecond))
+	return res
 }
 
 func parseBlockNumber(raw json.RawMessage) (uint64, error) {

@@ -1,0 +1,29 @@
+groups:
+  - name: ethereum-rpc-checker
+    rules:
+      - alert: RPCCheckerDown
+        expr: up{job="ethereum-rpc-checker"} == 0
+        for: 5m
+        annotations:
+          summary: "The RPC checker itself is not reachable"
+
+      - alert: RPCEndpointUnhealthy
+        expr: blockchain_rpc_healthy == 0
+        for: 10m
+        annotations:
+          summary: "RPC endpoint {{ $labels.endpoint }} is failing its checks"
+
+      # The endpoint answers, but its block number no longer moves.
+      # Keep the range several times longer than the check interval.
+      - alert: RPCEndpointStalled
+        expr: changes(blockchain_block_number[30m]) == 0 and blockchain_rpc_healthy == 1
+        for: 10m
+        annotations:
+          summary: "RPC endpoint {{ $labels.endpoint }} is stuck on the same block"
+
+      # Only meaningful when every endpoint of the checker serves the same chain.
+      - alert: RPCEndpointLagging
+        expr: max by (job, instance) (blockchain_block_number) - on (job, instance) group_right () blockchain_block_number > 10
+        for: 10m
+        annotations:
+          summary: "RPC endpoint {{ $labels.endpoint }} is {{ $value }} blocks behind"
