@@ -21,9 +21,10 @@ groups:
         annotations:
           summary: "RPC endpoint {{ $labels.endpoint }} is stuck on the same block"
 
-      # Only meaningful when every endpoint of the checker serves the same chain.
+      # Compares endpoints with the same chain_id. Endpoints without one are
+      # compared with each other, so set it when you monitor several chains.
       - alert: RPCEndpointLagging
-        expr: max by (job, instance) (blockchain_block_number) - on (job, instance) group_right () blockchain_block_number > 10
+        expr: max by (job, instance, chain_id) (blockchain_block_number) - on (job, instance, chain_id) group_right () blockchain_block_number > 10
         for: 10m
         annotations:
           summary: "RPC endpoint {{ $labels.endpoint }} is {{ $value }} blocks behind"

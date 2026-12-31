@@ -30,7 +30,11 @@ func newServer(t *testing.T, status int, body string) *httptest.Server {
 }
 
 func newChecker(method string, urls ...string) *Checker {
-	cfg := config.Config{Interval: 1, Timeout: 1, Method: method}
+	cfg := config.Config{
+		Interval: config.Interval(time.Minute),
+		Timeout:  config.Timeout(time.Second),
+		Method:   method,
+	}
 	for i, u := range urls {
 		cfg.Endpoints = append(cfg.Endpoints, config.Endpoint{Name: string(rune('a' + i)), URL: u})
 	}
@@ -109,7 +113,7 @@ func TestSlowEndpointTimesOutWithoutBlockingOthers(t *testing.T) {
 		t.Errorf("checks took %s, so they are not concurrent", d)
 	}
 	for name, want := range map[string]float64{"a": 0, "b": 0, "c": 1} {
-		if got := testutil.ToFloat64(c.healthy.WithLabelValues(name)); got != want {
+		if got := testutil.ToFloat64(c.healthy.WithLabelValues(name, "")); got != want {
 			t.Errorf("healthy{%s} = %v, want %v", name, got, want)
 		}
 	}
@@ -152,5 +156,45 @@ func TestLogsDoNotLeakURLSecrets(t *testing.T) {
 	c.CheckAll(t.Context())
 	if out := buf.String(); !strings.Contains(out, "❌") || strings.Contains(out, "SECRET") {
 		t.Errorf("want a failure without the secret, got: %s", out)
+	}
+}
+
+func TestChainID(t *testing.T) {
+	tests := map[string]struct {
+		chainResponse string
+		healthy       bool
+		err           string
+	}{
+		"right chain": {`{"result":"0x1"}`, true, ""},
+		"wrong chain": {`{"result":"0xa"}`, false, "chain ID is 10, expected 1"},
+		"rpc error":   {`{"error":{"code":1,"message":"no"}}`, false, "getting chain ID"},
+		"not a chain": {`{"result":true}`, false, "invalid chain ID"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(body), "eth_chainId") {
+					io.WriteString(w, tt.chainResponse)
+					return
+				}
+				io.WriteString(w, `{"result":"0x10"}`)
+			}))
+			defer srv.Close()
+			c := newChecker("eth_blockNumber", srv.URL)
+			c.cfg.Endpoints[0].ChainID = 1
+
+			res := c.CheckAll(t.Context())[0]
+			if res.Healthy != tt.healthy || !strings.Contains(res.Error, tt.err) {
+				t.Errorf("unexpected result: %+v", res)
+			}
+			// The block number of another chain must not be reported.
+			if (res.BlockNumber != nil) != tt.healthy || testutil.CollectAndCount(c.blockNumber) != map[bool]int{true: 1}[tt.healthy] {
+				t.Errorf("unexpected block number: %+v", res)
+			}
+			if got := testutil.ToFloat64(c.healthy.WithLabelValues("a", "1")); (got == 1) != tt.healthy {
+				t.Errorf("healthy = %v", got)
+			}
+		})
 	}
 }
