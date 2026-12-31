@@ -1,0 +1,11 @@
+endpoints:
+  - name: "localhost"
+    url: "http://localhost:8545"
+  - name: "another-host"
+    url: "http://another-node:8545"
+interval: 5 # minutes between checks
+timeout: 30 # seconds allowed per check
+method: "eth_blockNumber"
+debug: false
+prometheus:
+  address: ":8080"

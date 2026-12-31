@@ -1,4 +1,4 @@
-FROM golang:1.22.4 as builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS builder
 
 WORKDIR /app
 
@@ -7,11 +7,18 @@ RUN go mod download
 
 COPY . .
 
-ARG VERSION
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.version=$VERSION" -o /ethereum-rpc-checker ./cmd/ethereum-rpc-checker
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /ethereum-rpc-checker ./cmd/ethereum-rpc-checker
 
-FROM alpine
+FROM gcr.io/distroless/static-debian12:nonroot
+
+# The configuration is read from /config.yaml by default.
+WORKDIR /
 
 COPY --from=builder /ethereum-rpc-checker /ethereum-rpc-checker
+
+EXPOSE 8080
 
 ENTRYPOINT ["/ethereum-rpc-checker"]
