@@ -1,7 +1,6 @@
 # ethereum-rpc-checker
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/charlesjudith/ethereum-rpc-checker)
-![GitHub Workflow Status](https://img.shields.io/github/workflow/status/charlesjudith/ethereum-rpc-checker/Release)
-![Docker Image Size (latest by date)](https://img.shields.io/docker/image-size/ghcr.io/charlesjudith/ethereum-rpc-checker/latest)
+[![CI](https://github.com/CharlesJUDITH/ethereum-rpc-checker/actions/workflows/ci.yaml/badge.svg)](https://github.com/CharlesJUDITH/ethereum-rpc-checker/actions/workflows/ci.yaml)
 
 ## Table of Contents
 
@@ -10,6 +9,8 @@
 - [Installation](#installation)
 - [Usage](#usage)
 - [Configuration](#configuration)
+- [Metrics](#metrics)
+- [Development](#development)
 
 ## Introduction
 
@@ -18,15 +19,14 @@
 ## Features
 
 - **Dockerized**: Easily deployable using Docker.
-- **Prometheus Integration**: Built-in metrics for monitoring.
+- **Prometheus Integration**: Health, block number and latency metrics for each endpoint.
 - **Configurable**: Flexible configuration via `config.yaml`.
 
 ## Installation
 
 ### Prerequisites
 
-- Go 1.22 or later
-- Docker
+- Go 1.27.5 or later, or Docker
 
 ### Clone the repository
 
@@ -43,6 +43,7 @@ go build -o ethereum-rpc-checker ./cmd/ethereum-rpc-checker
 ### Run the application
 
 ```sh
+cp config.example.yaml config.yaml # then edit it
 ./ethereum-rpc-checker
 ```
 
@@ -57,49 +58,55 @@ docker build -t ghcr.io/charlesjudith/ethereum-rpc-checker:latest .
 ### Run Docker container
 
 ```sh
-docker run -d -p 8080:8080 ghcr.io/charlesjudith/ethereum-rpc-checker:latest
+docker run -d -p 8080:8080 -v "$PWD/config.yaml:/config.yaml:ro" ghcr.io/charlesjudith/ethereum-rpc-checker:latest
 ```
+
+The container runs as a non-root user (UID 65532), which must be able to read the mounted `config.yaml`.
+
 ## Usage
 
-To run the application, ensure you have the config.yaml file in the same directory as the binary. You can customize the configuration to fit your needs.
+```
+ethereum-rpc-checker [options]
 
-```yaml
-endpoints:
-  - name: "localhost"
-    url: "http://localhost:8545"
-  - name: "another-host"
-    url: "http://another-node:8545"
-interval: 5
-method: "eth_blockNumber"
-prometheus:
-  address: ":9090"
+  -config string   Path to configuration file (default "config.yaml")
+  -debug           Enable verbose output
+  -version         Print the version and exit
+  -help            Display the help message
 ```
 
-## Access Metrics
-Once the application is running, you can access the Prometheus metrics at http://localhost:9090/metrics.
+Endpoints are checked at startup, then at every interval. API keys in endpoint URLs are never logged.
 
 ## Configuration
 
-The application can be configured using a config.yaml file. Below is an example configuration:
+See [config.example.yaml](config.example.yaml) for a complete example.
 
+| Setting | Default | Description |
+| --- | --- | --- |
+| `endpoints` | required | List of RPC endpoints to monitor |
+| `endpoints[].name` | required | Unique name, used as the `endpoint` metric label |
+| `endpoints[].url` | required | `http://` or `https://` URL |
+| `interval` | `5` | Minutes between checks |
+| `timeout` | `30` | Seconds allowed for each check |
+| `method` | `eth_blockNumber` | RPC method to call, without parameters |
+| `debug` | `false` | Verbose output |
+| `prometheus.address` | `:8080` | Address of the metrics server |
+
+An endpoint is healthy when the call returns a result. The block number is only recorded for methods ending in `_blockNumber`.
+
+## Metrics
+
+Metrics are served on `/metrics`, for example http://localhost:8080/metrics. `/healthz` tells whether the checker itself is running.
+
+| Metric | Description |
+| --- | --- |
+| `blockchain_rpc_healthy` | 1 if the last check succeeded, otherwise 0 |
+| `blockchain_block_number` | Last block number received |
+| `blockchain_rpc_check_duration_seconds` | Duration of the last check |
+| `blockchain_rpc_last_success_timestamp_seconds` | Unix time of the last successful check |
+
+## Development
+
+```sh
+go vet ./...
+go test -race ./...
 ```
-endpoints:
-  - name: "localhost"
-    url: "http://localhost:8545"
-  - name: "another-host"
-    url: "http://another-node:8545"
-interval: 5
-method: "eth_blockNumber"
-prometheus:
-  address: ":9090"
-```
-
-**name**: Name of of the endpoint
-
-**endpoints**: List of RPC endpoints to monitor.
-
-**interval**: Time interval (in minutes) between checks.
-
-**method**: RPC method to call.
-
-**prometheus.address**: Address to expose Prometheus metrics.
