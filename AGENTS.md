@@ -48,4 +48,4 @@ CI runs all of these except the build, plus `govulncheck`. The Go version is set
 
 ## Releases
 
-Pushing a tag publishes a GitHub release and a Docker image, so only tag when a maintainer asks. Tags such as `v1.2.3-beta` become pre-releases.
+Pushing a tag publishes a GitHub release and a Docker image, so only tag when a maintainer asks. Tags such as `v1.2.3-beta` become pre-releases and do not move the Docker `latest` tag.
